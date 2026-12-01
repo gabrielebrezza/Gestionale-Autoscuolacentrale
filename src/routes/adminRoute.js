@@ -19,6 +19,8 @@ const storicoFattureGenerali = require('../DB/StoricoFattureGenerali');
 const storicoFattureAgenda = require('../DB/storicoFattureAgenda');
 const rinnovi = require('../DB/Rinnovi');
 const Duplicati = require('../DB/Duplicati');
+const admins = require('../DB/Admin');
+const downloadMigrationArchive = require('../utils/migrationExport');
 //functions
 const {sendEmail} = require('../utils/emailsUtils.js');
 const {creaFatturaElettronica, creaFatturaCortesia, scaricaFatturaAPI} = require('../utils/fattureUtils.js');
@@ -26,6 +28,30 @@ const { authenticateJWT } = require('../utils/authUtils.js');
 const {compilaTt2112, compilaCertResidenza, compilaVmRinnovo} = require('../utils/compileUtils');
 
 router.use(cookieParser());
+
+router.get('/admin/migration/export-files', authenticateJWT, async (req, res) => {
+    const allowedEmails = (process.env.MIGRATION_EXPORT_SUPERADMINS || '')
+        .split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
+    if (!allowedEmails.length) return res.status(503).send('Esportazione non configurata.');
+    try {
+        const admin = await admins.findOne({ email: req.user.email, approved: true, role: 'admin' });
+        if (!admin || !allowedEmails.includes(admin.email.toLowerCase())) {
+            return res.status(403).send('Accesso riservato ai super amministratori.');
+        }
+    } catch (error) {
+        return res.status(500).send('Impossibile verificare l’autorizzazione.');
+    }
+    const images = ['.jpg', '.jpeg', '.png', '.webp'];
+    return downloadMigrationArchive(req, res, path.resolve(__dirname, '../..'), 'gestionale-files.zip', [
+        ['fatture/elettroniche', ['.xml']],
+        ['fatture/cortesia', ['.pdf']],
+        ['privateImages/immaginiIscrizioni', images],
+        ['privateImages/firmeIscrizioni', images],
+        ['privateImages/immaginiRinnovi', images],
+        ['privateImages/firmeRinnovi', images],
+        ['privateImages/firme', images]
+    ]);
+});
 
 
 
